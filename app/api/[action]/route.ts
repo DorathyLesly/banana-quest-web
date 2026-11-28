@@ -1,14 +1,10 @@
-import { authHandler, finishLogin } from "@/lib/auth";
+import { authHandler, equal, finishLogin, hash, password } from "@/lib/auth";
+import { isRegistrationEmail, registerByEmail } from "@/lib/email-registration";
 // Server migration assisted by OpenAI Codex; see MIGRATION.md.
 import { LEVELS } from "@/lib/game";
 import { env } from "cloudflare:workers";
 export const dynamic = "force-dynamic";
 const json=(value:unknown,status=200,headers:Record<string,string>={})=>Response.json(value,{status,headers:{"Cache-Control":"no-store",...headers}});
-const hex=(b:ArrayBuffer|Uint8Array)=>Array.from(new Uint8Array(b instanceof Uint8Array?b.buffer:b),x=>x.toString(16).padStart(2,"0")).join("");
-const random=()=>hex(crypto.getRandomValues(new Uint8Array(32)));
-async function hash(value:string){return hex(await crypto.subtle.digest("SHA-256",new TextEncoder().encode(value)))}
-async function password(value:string,salt:string){const key=await crypto.subtle.importKey("raw",new TextEncoder().encode(value),"PBKDF2",false,["deriveBits"]);return hex(await crypto.subtle.deriveBits({name:"PBKDF2",salt:new TextEncoder().encode(salt),iterations:100000,hash:"SHA-256"},key,256))}
-function equal(a:string,b:string){let diff=a.length^b.length;for(let i=0;i<Math.max(a.length,b.length);i++)diff|=(a.charCodeAt(i)||0)^(b.charCodeAt(i)||0);return diff===0}
 async function puzzle(){
  const configuredTimeout=Number(env.BANANA_API_TIMEOUT_MS||6500);
  const timeout=Number.isFinite(configuredTimeout)&&configuredTimeout>=100&&configuredTimeout<=30000?Math.floor(configuredTimeout):6500;
@@ -43,17 +39,11 @@ async function handler(request:Request){
  const cookie=request.headers.get("cookie")?.match(/(?:^|;\s*)bq_session=([a-f0-9]{64})(?:;|$)/)?.[1];
  const token=cookie?await hash(cookie):"";
  const session:any=token?await db.prepare("SELECT * FROM sessions WHERE token=? AND expires>?").bind(token,Date.now()).first():null;
- if(action==="register"||action==="login"){
+ if(action==="register"||action==="verify-registration")return registerByEmail(action,body??{},db);
+ if(action==="login"){
   const display=String(body.username||"").trim(), username=display.toLowerCase(), pass=String(body.password||"");
-  if(!/^[a-z0-9_]{3,20}$/.test(username)||pass.length>128)return json({error:"Use a username of 3–20 letters, numbers or underscores."},400);
+  if((!/^[a-z0-9_]{3,20}$/.test(username)&&!isRegistrationEmail(username))||pass.length>128)return json({error:"Username or password is incorrect."},401);
   const user:any=await db.prepare("SELECT * FROM players WHERE username=?").bind(username).first();
-  if(action==="register"){
-   if(pass.length<6||!/[a-z]/i.test(pass)||!/[0-9]/.test(pass))return json({error:"Password needs at least 6 characters, a letter and a number."},400);
-   if(user)return json({error:"That username is already taken."},409);
-   const salt=random(); const digest=await password(pass,salt);
-   try{await db.prepare("INSERT INTO players(username,display_name,salt,password_hash) VALUES(?,?,?,?)").bind(username,display,salt,digest).run()}catch{return json({error:"That username is already taken."},409)}
-   return json({ok:true});
-  }
   if(user?.locked_until>Date.now())return json({error:"Too many attempts. Please wait 30 seconds."},429);
   const valid=equal(await password(pass,user?.salt||"unknown-player"),user?.password_hash||"");
   if(!user||!valid){if(user)await db.prepare("UPDATE players SET failures=?,locked_until=? WHERE username=?").bind((user.failures+1)%5,user.failures>=4?Date.now()+30000:0,username).run();return json({error:"Username or password is incorrect."},401)}

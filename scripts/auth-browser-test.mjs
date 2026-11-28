@@ -1,3 +1,4 @@
+import { seedTestPlayer } from "./local-test-player.mjs";
 import assert from "node:assert/strict";
 import {chromium} from "@playwright/test";
 import {readFileSync,mkdirSync} from "node:fs";
@@ -9,15 +10,15 @@ const browser=await chromium.launch({executablePath:"C:/Program Files/Google/Chr
 const context=await browser.newContext({viewport:{width:1440,height:960}}),page=await context.newPage(),errors=[];page.on("pageerror",e=>errors.push(e.message));
 const username="mfatest_"+Date.now().toString().slice(-10),password="MfaTest123!";mkdirSync("outputs",{recursive:true});
 try{
- assert.ok((await context.request.post("http://localhost:5173/api/register",{data:{username,password}})).ok());
+ seedTestPlayer(username,password);
  await page.goto("http://localhost:5173",{waitUntil:"networkidle"});await page.getByRole("button",{name:"Start now",exact:true}).click();
- await page.getByLabel("Username",{exact:true}).fill(username);await page.getByLabel("Password",{exact:true}).fill(password);
+ await page.getByLabel("Username or email",{exact:true}).fill(username);await page.getByLabel("Password",{exact:true}).fill(password);
  await page.getByRole("checkbox",{name:"Set up two-step verification after login"}).check();await page.getByRole("button",{name:"Log in",exact:true}).click();
  await page.getByRole("dialog",{name:"ACCOUNT SECURITY"}).waitFor();
- await page.getByLabel("Current password").fill(password);await page.getByRole("button",{name:"Set up authenticator",exact:true}).click();await page.locator(".setup-key").waitFor();const secret=await page.locator(".setup-key").innerText();assert.match(secret,/^[A-Z2-7]{32}$/);
+ await page.locator(".setup-key").waitFor();const secret=await page.locator(".setup-key").innerText();assert.match(secret,/^[A-Z2-7]{32}$/);
  await page.addScriptTag({path:"node_modules/jsqr/dist/jsQR.js"});const qr=page.getByAltText("Authenticator setup QR code");await qr.waitFor();assert.ok(await qr.evaluate(img=>img.complete&&img.naturalWidth>0));
  const decoded=await qr.evaluate(async img=>{await img.decode();const canvas=document.createElement("canvas");canvas.width=canvas.height=800;const ctx=canvas.getContext("2d");ctx.imageSmoothingEnabled=false;ctx.drawImage(img,0,0,800,800);return window.jsQR(ctx.getImageData(0,0,800,800).data,800,800)?.data});assert.ok(decoded,"Setup QR must decode");assert.equal(new URL(decoded).searchParams.get("secret"),secret);
- await page.getByLabel("Authenticator or recovery code").fill(await generateTOTP(secret));await page.getByRole("button",{name:"Confirm and enable MFA",exact:true}).click();await page.locator(".recovery-codes").waitFor();const codes=await page.locator(".recovery-codes code").allTextContents();assert.equal(codes.length,8);
+ await page.getByLabel("Six-digit authenticator code").fill(await generateTOTP(secret));await page.getByRole("button",{name:"Confirm and enable MFA",exact:true}).click();await page.locator(".recovery-codes").waitFor();const codes=await page.locator(".recovery-codes code").allTextContents();assert.equal(codes.length,8);
  const downloadPromise=page.waitForEvent("download");await page.getByRole("button",{name:"Download recovery codes"}).click();assert.equal((await downloadPromise).suggestedFilename(),"jungle-digits-recovery-codes.txt");
  await page.screenshot({path:"outputs/mfa-enabled-desktop.png"});await page.setViewportSize({width:390,height:844});assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1));await page.screenshot({path:"outputs/mfa-enabled-mobile.png"});
  await page.getByRole("button",{name:"I saved my codes"}).click();
@@ -39,7 +40,7 @@ try{
  await page.getByRole("button",{name:"Play",exact:true}).waitFor();
  assert.equal(await page.evaluate(()=>window.__navigationMarker),"return-transition");
  await page.getByRole("button",{name:"Log out",exact:true}).click();
- await page.getByLabel("Username",{exact:true}).fill(username);
+ await page.getByLabel("Username or email",{exact:true}).fill(username);
  await page.getByLabel("Password",{exact:true}).fill(password);
  await page.getByRole("button",{name:"Log in",exact:true}).click();
  await page.getByLabel("Verification code").waitFor();

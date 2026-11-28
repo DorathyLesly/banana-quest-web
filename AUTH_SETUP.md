@@ -52,7 +52,7 @@ Apply `drizzle/0002_account_security.sql` once to existing databases after migra
 
 ## Using MFA
 
-On the login page, select **Set up two-step verification after login** before signing in. Account security opens after successful sign-in. You can also open it later using the lock icon (**Account security**). Enter your current password if applicable, then choose **Set up authenticator**. Scan the QR code or manually enter the setup key in an authenticator app. Confirm with a current six-digit code, then download and save the eight recovery codes privately. Existing other sessions are signed out when MFA is enabled. Each recovery code can be used only once.
+On the login page, select **Set up two-step verification after login** before signing in. The setup QR code opens after successful sign-in. In your authenticator app, choose Add account and scan the QR code or enter the setup key. Enter the six-digit code shown in the app, then download and save the eight recovery codes privately. You can also start setup later using the lock icon (**Account security**). Enter your current password if applicable, then choose **Set up authenticator**. Existing other sessions are signed out when MFA is enabled. Each recovery code can be used only once.
 
 The login challenge applies after password login and after Google/GitHub login. The login page provides separate authenticator-code and recovery-code entry modes. Refreshing the page resumes an unexpired verification challenge. Codes cannot be reused in the same TOTP time step; wait for a new authenticator code when changing settings immediately after login. Challenges expire after five minutes and allow five attempts. Enrollment expires after ten minutes. MFA disable/recovery regeneration requires a valid factor and, for password accounts, the current password. Regeneration invalidates previous recovery codes. Provider-only accounts must enroll within ten minutes of signing in.
 
@@ -66,3 +66,12 @@ Provider identities create separate accounts identified by the provider's stable
 - `npm run build`
 
 Real provider consent/login must be verified after registering the OAuth apps and configuring their credentials. Those external checks cannot run with placeholder credentials.
+
+
+## Email registration
+
+New password accounts use a verified email address to sign in. Existing username-based logins and OAuth sign-ins still work. The public player name uses the part before the @ sign, limited to 20 characters.
+
+Apply `drizzle/0003_email_registration.sql` to the account database after the existing migrations. Add `AUTH_EMAIL_API_KEY` (a Resend sending key) and `AUTH_EMAIL_FROM` (an address on a verified Resend domain) to the local .env or the hosted Worker’s secrets, then restart the server or redeploy. Keep live keys out of source control.
+
+Register with an email address, then enter the code sent to that address and set a password. Codes expire after ten minutes or five verification attempts. A new code can be requested after one minute and replaces the previous one.

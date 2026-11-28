@@ -1,8 +1,9 @@
+import { seedTestPlayer } from "./local-test-player.mjs";
 import {chromium} from '@playwright/test';
 const browser=await chromium.launch({executablePath:'C:/Program Files/Google/Chrome/Application/chrome.exe',headless:true});
 const context=await browser.newContext({viewport:{width:390,height:844}});
 const name='visual_'+Date.now().toString().slice(-8);
-await context.request.post('http://localhost:5173/api/register',{data:{username:name,password:'Jungle123!'}});
+seedTestPlayer(name,'Jungle123!');
 await context.request.post('http://localhost:5173/api/login',{data:{username:name,password:'Jungle123!'}});
 const page=await context.newPage();await page.goto('http://localhost:5173');await page.getByRole('button',{name:'Start now',exact:true}).click();
 await page.locator('.adventure-map').waitFor();await page.waitForTimeout(700);

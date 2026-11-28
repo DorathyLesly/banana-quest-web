@@ -8,3 +8,11 @@ export const oauthStates = sqliteTable("oauth_states", { token: text("token").pr
 
 export const authChallenges = sqliteTable("auth_challenges", { token:text("token").primaryKey(), username:text("username").notNull().references(()=>players.username), expires:integer("expires").notNull(), attempts:integer("attempts").notNull().default(0) });
 export const mfaSetups = sqliteTable("mfa_setups", { token:text("token").primaryKey(), username:text("username").notNull().references(()=>players.username), secret:text("secret").notNull(), expires:integer("expires").notNull(), attempts:integer("attempts").notNull().default(0) });
+
+export const emailRegistrations = sqliteTable("email_registrations", {
+  email: text("email").primaryKey(),
+  challengeHash: text("challenge_hash").notNull(),
+  codeHash: text("code_hash").notNull(),
+  expires: integer("expires").notNull(),
+  attempts: integer("attempts").notNull().default(0),
+});
