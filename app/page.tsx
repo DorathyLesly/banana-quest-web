@@ -9,22 +9,26 @@ import { useAppDispatch, useAppSelector } from "@/lib/store-hooks";
 import { useEffect, useRef, useState } from "react";
 import { ArrowRight, ArrowLeft, Volume2, VolumeX, Maximize2, Trophy, LogOut, Eye, EyeOff, Leaf, Flame, Clock3, Heart, Sparkles, X, Play, RotateCcw, Check, Pause, LockKeyhole, Star, Settings2, Map, Zap, Flag, Coins } from "lucide-react";
 
-async function api(action:string,body?:unknown){const response=await fetch(`/api/${action}`,{method:body===undefined?"GET":"POST",headers:body===undefined?{}:{"Content-Type":"application/json"},body:body===undefined?undefined:JSON.stringify(body)});const data=await response.json() as {user:User;game:Game;players:Leader[];current:Leader;reward:number;mfaRequired?:boolean;mfaPending?:boolean;error?:string};if(!response.ok)throw Error(data.error||"Please try again.");return data}
+async function api(action:string,body?:unknown){const response=await fetch(`/api/${action}`,{method:body===undefined?"GET":"POST",headers:body===undefined?{}:{"Content-Type":"application/json"},body:body===undefined?undefined:JSON.stringify(body)});const data=await response.json() as {user:User;game:Game;players:Leader[];current:Leader;reward:number;mfaRequired?:boolean;mfaPending?:boolean;challenge:string;secret?:string;uri?:string;error?:string};if(!response.ok)throw Error(data.error||"Please try again.");return data}
 export default function Home(){
  const dispatch=useAppDispatch();
  const user=useAppSelector(state=>state.account.user),game=useAppSelector(state=>state.game.current);
  const setUser=(value:User|null)=>dispatch(setCurrentUser(value));
  const setGame=(value:Game|null)=>dispatch(setCurrentGame(value));
+ const [initialMfaSetup,setInitialMfaSetup]=useState<{secret:string;uri:string}|null>(null);
+ const [initialMfaError,setInitialMfaError]=useState("");
  const [setupMfa,setSetupMfa]=useState(false);
  const [mfaRequired,setMfaRequired]=useState(false),[securityOpen,setSecurityOpen]=useState(false);
  const [checkingSession,setCheckingSession]=useState(true);
+ const [pendingRegistration,setPendingRegistration]=useState<{email:string;challenge:string}|null>(null);
+ const [loginHint,setLoginHint]=useState("");
  const [screen,setScreen]=useState("intro"),[register,setRegister]=useState(false),[showPassword,setShowPassword]=useState(false),[muted,setMuted]=useState(true),[paused,setPaused]=useState(false),[busy,setBusy]=useState(false),[error,setError]=useState(""),[notice,setNotice]=useState(""),[dialog,setDialog]=useState<string|null>(null),[leaders,setLeaders]=useState<Leader[]>([]),[remaining,setRemaining]=useState(45),[imageFailed,setImageFailed]=useState(false);
  const [soundOn,setSoundOn]=useState(false),[fx,setFx]=useState<{kind:string;points:number;coins:number;id:number}|null>(null);
  const [leaderSort,setLeaderSort]=useState("scores"),[leaderLoading,setLeaderLoading]=useState(false),[leaderError,setLeaderError]=useState(""),[myRank,setMyRank]=useState<Leader|null>(null);
  const leaderRequest=useRef(0);
  const audioContext=useRef<AudioContext|null>(null);
  const video=useRef<HTMLVideoElement>(null),lock=useRef(false),clockOffset=useRef(0),answerRef=useRef<(n:number)=>void>(()=>{});
- useEffect(()=>{const authResult=new URLSearchParams(window.location.search).get("auth");api("session").then(data=>{setUser(data.user);if(new URLSearchParams(window.location.search).get("view")==="menu")setScreen("menu");if(authResult==="success"){setScreen("menu");try{if(sessionStorage.getItem("bq-setup-mfa")==="yes")setSecurityOpen(true);sessionStorage.removeItem("bq-setup-mfa")}catch{}}if(data.game)updateGame(data.game)}).catch(async()=>{dispatch(clearSession());try{const pending=await api("mfa-status");if(pending.mfaPending){setMfaRequired(true);setScreen("auth")}}catch{}}).finally(()=>setCheckingSession(false))},[]);
+ useEffect(()=>{const authResult=new URLSearchParams(window.location.search).get("auth");api("session").then(data=>{setUser(data.user);if(new URLSearchParams(window.location.search).get("view")==="menu")setScreen("menu");if(authResult==="success"){setScreen("menu");try{if(sessionStorage.getItem("bq-setup-mfa")==="yes")void openAuthenticatorSetup();sessionStorage.removeItem("bq-setup-mfa")}catch{}}if(data.game)updateGame(data.game)}).catch(async()=>{dispatch(clearSession());try{const pending=await api("mfa-status");if(pending.mfaPending){setMfaRequired(true);setScreen("auth")}}catch{}}).finally(()=>setCheckingSession(false))},[]);
  useEffect(()=>{const result=new URLSearchParams(window.location.search).get("auth");if(!result){if(new URLSearchParams(window.location.search).get("view")==="auth")setScreen("auth");return}setScreen("auth");if(result==="mfa")setMfaRequired(true);if(result==="failed")setError("Third-party sign-in failed or was cancelled. Please try again.");if(result==="unconfigured")setError("This sign-in provider is awaiting server configuration.");window.history.replaceState({},"",window.location.pathname)},[]);
  function updateGame(value:Game){clockOffset.current=value.serverNow-Date.now();setGame(value);setImageFailed(false);setRemaining(Math.max(0,Math.ceil((value.deadline-value.serverNow)/1000)))}
  useEffect(()=>{if(screen!=="game"||game?.status!=="playing")return;const tick=()=>{const time=Math.max(0,Math.ceil((game.deadline-Date.now()-clockOffset.current)/1000));setRemaining(time);if(time===0&&!lock.current)answerRef.current(-1)};tick();const timer=setInterval(tick,200);return()=>clearInterval(timer)},[screen,game?.status,game?.deadline]);
@@ -42,7 +46,64 @@ export default function Home(){
  function toggleSound(){const next=!soundOn;setSoundOn(next);try{localStorage.setItem("bq-sound",next?"on":"off")}catch{}if(next)sound("click",true)}
  function go(next:string){setScreen(next);setError("");setNotice("")}
  function startNow(){sound("click");video.current?.pause();go(user?"menu":"auth")}
- async function authenticate(event:React.FormEvent<HTMLFormElement>){event.preventDefault();const formElement=event.currentTarget;if(lock.current)return;setError("");setNotice("");const form=new FormData(event.currentTarget);const username=String(form.get("username")),password=String(form.get("password"));if(register&&password!==form.get("confirm")){setError("Your passwords don’t match. Try again!");return}lock.current=true;setBusy(true);try{const data=await api(register?"register":"login",{username,password});if(register){setRegister(false);setNotice("Account created. Log in.");formElement.reset()}else if(data.mfaRequired){dispatch(clearSession());setMfaRequired(true)}else{setUser(data.user);go("menu");if(setupMfa){setSecurityOpen(true);setSetupMfa(false)}}}catch(e){setError((e as Error).message)}finally{lock.current=false;setBusy(false)}}
+ async function openAuthenticatorSetup(password?:string){
+  setInitialMfaSetup(null);
+  setInitialMfaError("");
+  try{
+   const {secret,uri}=await api("mfa-setup",{password});
+   if(!secret||!uri)throw Error("Could not start authenticator setup.");
+   setInitialMfaSetup({secret,uri});
+  }catch(e){setInitialMfaError((e as Error).message)}
+  setSecurityOpen(true);
+ }
+ async function sendRegistrationCode(email:string){
+  if(lock.current)return;
+  lock.current=true;
+  setBusy(true);
+  setError("");
+  setNotice("");
+  try{
+   const data=await api("register",{username:email});
+   setPendingRegistration({email,challenge:data.challenge});
+   setNotice("Check your inbox for the verification code.");
+  }catch(e){setError((e as Error).message)}
+  finally{lock.current=false;setBusy(false)}
+ }
+ async function authenticate(event:React.FormEvent<HTMLFormElement>){
+  event.preventDefault();
+  if(lock.current)return;
+  const formElement=event.currentTarget;
+  const form=new FormData(formElement);
+  const username=String(form.get("username")??"").trim();
+  const password=String(form.get("password")??"");
+  if(register&&!pendingRegistration){
+   await sendRegistrationCode(username);
+   return;
+  }
+  setError("");
+  setNotice("");
+  if(register&&password!==form.get("confirm")){
+   setError("Your passwords don’t match. Try again!");
+   return;
+  }
+  lock.current=true;
+  setBusy(true);
+  try{
+   if(pendingRegistration&&register){
+    await api("verify-registration",{username:pendingRegistration.email,challenge:pendingRegistration.challenge,code:form.get("code"),password});
+    formElement.reset();
+    setLoginHint(pendingRegistration.email);
+    setPendingRegistration(null);
+    setRegister(false);
+    setNotice("Email verified. Your account is ready. Log in to play.");
+   }else{
+    const data=await api("login",{username,password});
+    if(data.mfaRequired){dispatch(clearSession());setMfaRequired(true)}
+    else{setUser(data.user);go("menu");if(setupMfa){setSetupMfa(false);await openAuthenticatorSetup(password)}}
+   }
+  }catch(e){setError((e as Error).message)}
+  finally{lock.current=false;setBusy(false)}
+ }
  async function play(action="start"){if(lock.current)return;sound("click");setFx(null);lock.current=true;setBusy(true);setError("");try{const data=await api(action,{});updateGame(data.game);if(data.user)setUser(data.user);go("game")}catch(e){setError((e as Error).message)}finally{lock.current=false;setBusy(false)}}
  function enterStage(index:number){
   if(game&&index===game.level){sound("click");go("game");return}
@@ -65,16 +126,17 @@ export default function Home(){
   <section className="intro-content"><div className="intro-logo"><span className="logo-banana" aria-hidden="true">🍌</span><h1>JUNGLE<br/><em>DIGITS</em></h1></div><div className="intro-actions"><button className="primary start-button" disabled={checkingSession} onClick={startNow}><span className="play-triangle"><Play size={21} fill="currentColor"/></span>Start now <ArrowRight size={23}/></button></div>{error&&<p role="alert">{error}</p>}</section>
 
  </>:<>
-  <header className="topbar"><button className="brand-button" aria-label="Jungle Digits home" onClick={()=>go(user?"menu":"intro")}><Brand/></button><div className="top-right"><GameThemePicker/>{user&&<><div className="wallet nav-score" aria-label={`Best score: ${user.best.toLocaleString()}`} title="Best score"><Trophy size={23}/><b>{user.best.toLocaleString()}</b></div><div className="wallet" aria-label={`${user.coins||0} coins`} title="Coins"><Coins size={23}/><b key={user.coins}>{(user.coins||0).toLocaleString()}</b></div><button className="icon-button leaderboard-shortcut" aria-label="Leaderboard" onClick={()=>leaderboard()}><Trophy size={20}/></button></>}<button className={`sound-toggle ${soundOn?"enabled":""}`} aria-label={soundOn?"Mute game sounds":"Enable game sounds"} onClick={toggleSound}>{soundOn?<Volume2 size={20}/>:<VolumeX size={20}/>}</button>{user?<><button className="icon-button" aria-label="Account security" title="Account security" onClick={()=>setSecurityOpen(true)}><LockKeyhole size={19}/></button><Link className="user-pill" href="/profile" aria-label="View profile" title="View profile"><span>{user.name.charAt(0).toUpperCase()}</span>{user.name}</Link><button className="icon-button" onClick={logout} aria-label="Log out"><LogOut size={19}/></button></>:null}</div></header>
+  <header className="topbar"><button className="brand-button" aria-label="Jungle Digits home" onClick={()=>go(user?"menu":"intro")}><Brand/></button><div className="top-right"><GameThemePicker/>{user&&<><div className="wallet nav-score" aria-label={`Best score: ${user.best.toLocaleString()}`} title="Best score"><Trophy size={23}/><b>{user.best.toLocaleString()}</b></div><div className="wallet" aria-label={`${user.coins||0} coins`} title="Coins"><Coins size={23}/><b key={user.coins}>{(user.coins||0).toLocaleString()}</b></div><button className="icon-button leaderboard-shortcut" aria-label="Leaderboard" onClick={()=>leaderboard()}><Trophy size={20}/></button></>}<button className={`sound-toggle ${soundOn?"enabled":""}`} aria-label={soundOn?"Mute game sounds":"Enable game sounds"} onClick={toggleSound}>{soundOn?<Volume2 size={20}/>:<VolumeX size={20}/>}</button>{user?<><button className="icon-button" aria-label="Account security" title="Account security" onClick={()=>{setInitialMfaSetup(null);setInitialMfaError("");setSecurityOpen(true)}}><LockKeyhole size={19}/></button><Link className="user-pill" href="/profile" aria-label="View profile" title="View profile"><span>{user.name.charAt(0).toUpperCase()}</span>{user.name}</Link><button className="icon-button" onClick={logout} aria-label="Log out"><LogOut size={19}/></button></>:null}</div></header>
   {screen==="auth"?<section className="auth-layout"><aside className="auth-story"><div className="mascot-scene"><span className="sparkle s1">✦</span><span className="sparkle s2">✧</span><img src="/monkey-guide.png" alt="Your cheerful monkey jungle guide"/><span className="mascot-shadow"/></div></aside>
-   {mfaRequired?<MfaLogin onSuccess={value=>{setUser(value);setMfaRequired(false);go("menu")}} onCancel={()=>{setMfaRequired(false);setError("")}}/>:<div className="auth-card"><div className="card-sprout"><Leaf size={23}/></div><h2>{register?"REGISTER":"LOGIN"}</h2><form onSubmit={authenticate}>
-    <label>Username<input name="username" autoComplete="username" placeholder="Username" required minLength={3} maxLength={20} pattern="[A-Za-z0-9_]{3,20}" disabled={busy}/></label>
-    <label>Password<span className="password-wrap"><input name="password" type={showPassword?"text":"password"} autoComplete={register?"new-password":"current-password"} placeholder="Password" required minLength={register?6:1} maxLength={128} disabled={busy}/><button type="button" aria-label={showPassword?"Hide password":"Show password"} onClick={()=>setShowPassword(!showPassword)}>{showPassword?<EyeOff size={18}/>:<Eye size={18}/>}</button></span></label>
-    {register&&<><label>Confirm password<input name="confirm" type={showPassword?"text":"password"} autoComplete="new-password" placeholder="Confirm password" required disabled={busy}/></label><p className="field-hint">Username: 3-20 letters, digits or _. Password: 6+ characters with a letter and number.</p></>}
-    {!register&&<div className="mfa-login-option"><label><input type="checkbox" checked={setupMfa} onChange={e=>setSetupMfa(e.target.checked)} disabled={busy}/>Set up two-step verification after login</label><p>Already enabled? We will ask for your authenticator code after you sign in.</p></div>}
+   {mfaRequired?<MfaLogin onSuccess={value=>{setUser(value);setMfaRequired(false);go("menu")}} onCancel={()=>{setMfaRequired(false);setError("")}}/>:<div className="auth-card"><div className="card-sprout"><Leaf size={23}/></div><h2>{register?"REGISTER":"LOGIN"}</h2><form key={pendingRegistration?"verify":register?"register":"login"} onSubmit={authenticate}>
+    {pendingRegistration?<><p className="field-hint">Enter the code sent to <strong>{pendingRegistration.email}</strong>.</p><label>Email verification code<input name="code" autoComplete="one-time-code" pattern="[A-Fa-f0-9]{8}" maxLength={8} required disabled={busy}/></label></>:<label>{register?"Email address":"Username or email"}<input name="username" type={register?"email":"text"} autoComplete={register?"email":"username"} defaultValue={register?"":loginHint} placeholder={register?"you@example.com":"Username or email"} maxLength={254} required disabled={busy}/></label>}
+    {(!register||pendingRegistration)&&<label>Password<span className="password-wrap"><input name="password" type={showPassword?"text":"password"} autoComplete={register?"new-password":"current-password"} placeholder="Password" required minLength={register?6:1} maxLength={128} disabled={busy}/><button type="button" aria-label={showPassword?"Hide password":"Show password"} onClick={()=>setShowPassword(!showPassword)}>{showPassword?<EyeOff size={18}/>:<Eye size={18}/>}</button></span></label>}
+    {register&&pendingRegistration&&<><label>Confirm password<input name="confirm" type={showPassword?"text":"password"} autoComplete="new-password" placeholder="Confirm password" required maxLength={128} disabled={busy}/></label><p className="field-hint">Use at least six characters with a letter and a number.</p></>}
+    {!register&&<div className="mfa-login-option"><label><input type="checkbox" checked={setupMfa} onChange={e=>setSetupMfa(e.target.checked)} disabled={busy}/>Set up two-step verification after login</label><p>First time? After login, scan the QR code with your authenticator app. The app will then show a six-digit code.</p></div>}
     {error&&<p className="alert" role="alert">{error}</p>}{notice&&<p className="success" role="status"><Check size={17}/>{notice}</p>}
-    <button className="primary full" disabled={busy}>{busy?"Loading...":register?"Create account":"Log in"}<ArrowRight size={20}/></button></form>
-    <SocialLogin setupMfa={setupMfa}/><p className="auth-switch">{register?"Have an account?":"New player?"} <button disabled={busy} onClick={()=>{setRegister(!register);setError("");setNotice("")}}>{register?"Log in":"Register"}</button></p></div>}
+    <button className="primary full" disabled={busy}>{busy?"Loading...":register?(pendingRegistration?"Verify and create account":"Send verification code"):"Log in"}<ArrowRight size={20}/></button></form>
+    {pendingRegistration&&<p className="auth-switch"><button type="button" disabled={busy} onClick={()=>sendRegistrationCode(pendingRegistration.email)}>Resend code</button>{" · "}<button type="button" disabled={busy} onClick={()=>{setPendingRegistration(null);setNotice("");setError("")}}>Change email</button></p>}
+    <SocialLogin setupMfa={setupMfa}/><p className="auth-switch">{register?"Have an account?":"New player?"} <button disabled={busy} onClick={()=>{setRegister(!register);setPendingRegistration(null);setError("");setNotice("")}}>{register?"Log in":"Register"}</button></p></div>}
   </section>:null}
   {screen==="menu"&&user?<section className="menu-layout">
    <div className="menu-welcome"><div className="quest-callout"><h1>JUNGLE<br/><em>DIGITS</em></h1><div className="menu-actions"><button className="primary big-play" disabled={busy} onClick={()=>play()}><Play size={24} fill="currentColor"/>{busy?"Loading...":"Play"}<ArrowRight size={22}/></button>{game?.status==="playing"&&<button className="secondary" onClick={()=>go("game")}>Resume <ArrowRight size={17}/></button>}</div></div><div className="menu-benny"><div className="character-halo"/><img src="/monkey-guide.png" alt="Your monkey guide is ready to play"/><span className="floating-banana banana-one" aria-hidden="true">🍌</span><span className="floating-banana banana-two" aria-hidden="true">🍌</span></div></div>
@@ -92,7 +154,7 @@ export default function Home(){
    <aside className="benny-tip"><img src="/monkey-guide.png" alt="Monkey guide"/>{fx?.kind==="correct"&&fx.coins>0&&<div className="guide-coins"><Coins size={22}/> +{fx.coins}</div>}<div className="stage-progress"><div>{[0,1,2].map(i=><span key={i} className={i<=game.level?"reached":""}>{i<game.level?<Check size={14}/>:i+1}</span>)}</div></div></aside></section>:null}
 
  </>}
- {securityOpen&&user&&<SecurityPanel onClose={()=>setSecurityOpen(false)}/>}
+ {securityOpen&&user&&<SecurityPanel initialSetup={initialMfaSetup} initialError={initialMfaError} onClose={()=>setSecurityOpen(false)}/>}
  {dialog&&<div className="modal-backdrop" onClick={()=>setDialog(null)}><section className={`modal ${dialog==="leaderboard"?"leaderboard-modal":""}`} role="dialog" aria-modal="true" aria-labelledby="dialog-title" onClick={e=>e.stopPropagation()}><button className="modal-close" autoFocus aria-label="Close dialog" onClick={()=>setDialog(null)}><X size={22}/></button><span className="card-sprout">{dialog==="rules"?<Leaf/>:<Trophy/>}</span><h2 id="dialog-title">{dialog==="rules"?"HOW TO PLAY":"LEADERBOARD"}</h2>{dialog==="rules"?<div className="rules"><p><b>Find the digit.</b> Solve the banana equation. Choose 0-9.</p><p><b>Beat the clock.</b> 45, 30 and 18 seconds per puzzle. Stage 3 ends after three wrong answers.</p><p><b>Collect coins.</b> 10 per correct answer. Stage bonuses: 25 / 50 / 75. Finish the game for 100 more.</p><p><b>Score.</b> Faster answers earn more points. Stages 2 and 3 add streak bonuses.</p></div>:<><div className="leaderboard-tabs" role="tablist" aria-label="Leaderboard ranking"><button role="tab" aria-selected={leaderSort==="scores"} onClick={()=>leaderboard("scores")}><Trophy size={16}/> Scores</button><button role="tab" aria-selected={leaderSort==="coins"} onClick={()=>leaderboard("coins")}><Coins size={17}/> Coins</button></div>{leaderLoading?<div className="leaderboard-loading" role="status"><span className="loading-spinner"/>Loading...</div>:leaderError?<div className="leaderboard-empty" role="alert">{leaderError}<button className="secondary" onClick={()=>leaderboard()}>Retry</button></div>:<><div className="leaderboard-labels"><span>#</span><span>PLAYER</span><span><Trophy size={12}/></span><span><Coins size={13}/></span></div><ol className="leaderboard">{leaders.map((player,i)=><li key={player.name} className={player.isYou?"is-you":""}><span className={`rank-badge rank-${i+1}`}>{i<3?<Trophy size={18}/>:i+1}{i<3&&<small>{i+1}</small>}</span><strong>{player.name}{player.isYou&&<small>YOU</small>}</strong><span className={leaderSort==="scores"?"rank-value active":"rank-value"}>{player.best.toLocaleString()}</span><span className={leaderSort==="coins"?"rank-value active":"rank-value"}>{player.coins.toLocaleString()}</span></li>)}</ol>{!leaders.length&&<p className="leaderboard-empty">No scores yet.</p>}{myRank&&!leaders.some(p=>p.isYou)&&<div className="your-rank"><span>#{myRank.rank}</span><strong>{myRank.name}<small>YOU</small></strong><span>{myRank.best.toLocaleString()}</span><span>{myRank.coins.toLocaleString()}</span></div>}</> }</>}<button className="primary full" onClick={()=>setDialog(null)}>Close <Check size={18}/></button></section></div>}
  </main>
 }

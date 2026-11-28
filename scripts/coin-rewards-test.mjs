@@ -1,3 +1,4 @@
+import { seedTestPlayer } from "./local-test-player.mjs";
 import { request } from '@playwright/test';
 import { spawnSync } from 'node:child_process';
 const name='coincheck_'+Date.now().toString().slice(-9);
@@ -40,7 +41,7 @@ async function answer(value){const response=await context.post('/api/answer',{da
 async function user(){return(await(await context.get('/api/session')).json()).user}
 let registered=false;
 try{
- check((await context.post('/api/register',{data:{username:name,password:'CoinTest123!'}})).ok(),'Registration failed');registered=true;
+ seedTestPlayer(name,'CoinTest123!');registered=true;
  check((await context.post('/api/login',{data:{username:name,password:'CoinTest123!'}})).ok(),'Login failed');
  check((await user()).coins===0,'New player should start with zero coins');
  fixture('set',game());let result=await answer(6);check(result.data.reward===0&&(await user()).coins===0,'Wrong answer awarded coins');
