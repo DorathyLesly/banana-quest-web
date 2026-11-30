@@ -208,3 +208,80 @@
 .guest-play { margin-top: 12px; }
 .guest-exit { padding: 8px 12px; }
 .guest-note { margin: 20px auto 0; text-align: center; font-size: 0.85rem; color: #fff4b8; }
+
+:root[data-game-appearance="dark"] {
+  color-scheme: dark;
+  --night-base: #101715;
+  --night-panel: #192620;
+  --night-raised: #2a3c33;
+  --night-border: #596f60;
+  --night-text: #f2ebda;
+  --night-muted: #c1ccbf;
+  --night-accent: var(--theme-accent, #d6e9a3);
+  background-color: var(--night-base);
+}
+
+:root[data-game-appearance="dark"] .app {
+  background-image: linear-gradient(#101715a8, #101715f2), url('/jungle-world.png');
+  color: var(--night-text);
+}
+
+:root[data-game-appearance="dark"] .intro-shade {
+  background: linear-gradient(90deg, #101715cc, #10171544), linear-gradient(0deg, #101715, transparent 65%);
+}
+
+:root[data-game-appearance="dark"] :is(.topbar, .adventure-map, .puzzle-board, .auth-card, .modal, .profile-card, .result-card) {
+  background: linear-gradient(var(--night-panel), var(--night-base));
+  border-color: var(--night-border);
+  color: var(--night-text);
+  box-shadow: inset 0 0 0 1px #c7e2ca22, 0 7px 24px #0008;
+}
+
+:root[data-game-appearance="dark"] :is(.auth-card h2, .modal h2, .profile-card h1, .result-card h2, .game-over-card h1,
+  .rules b, .leaderboard strong, .your-rank strong, .rank-value.active, .result-score, .result-coins, .result-coins svg) {
+  color: var(--night-accent);
+  text-shadow: none;
+}
+
+:root[data-game-appearance="dark"] :is(.field-hint, .mfa-description, .mfa-step, .mfa-login-option p, .auth-switch,
+  .rules p, .leaderboard-labels, .leaderboard li, .rank-value, .your-rank, .leaderboard-empty, .leaderboard-loading,
+  .result-card p, .image-error, .modal .back-link, .auth-card .back-link, .image-error .back-link) {
+  color: var(--night-muted);
+}
+
+:root[data-game-appearance="dark"] :is(.auth-switch button, .password-wrap button, .settings-saved) {
+  color: var(--night-accent);
+}
+
+:root[data-game-appearance="dark"] :is(.auth-card input, .modal input, .recovery-codes) {
+  background: var(--night-base);
+  border-color: var(--night-border);
+  color: var(--night-text);
+  box-shadow: none;
+}
+
+:root[data-game-appearance="dark"] :is(.keypad button, .secondary, .timer:not(.urgent), .modal-close, .wallet, .score) {
+  background: linear-gradient(var(--night-raised), var(--night-panel));
+  border-color: var(--night-border);
+  color: var(--night-text);
+  box-shadow: inset 0 1px #c7e2ca33, 0 3px #0007;
+  text-shadow: none;
+}
+
+:root[data-game-appearance="dark"] .primary {
+  background: var(--night-accent);
+  border-color: var(--night-border);
+  color: #182118;
+  box-shadow: inset 0 1px #fff6, 0 4px #0008;
+  text-shadow: none;
+}
+
+:root[data-game-appearance="dark"] :is(.leaderboard-tabs, .leaderboard li.is-you, .profile-stats > div, .profile-badge) {
+  background: var(--night-raised);
+  border-color: var(--night-border);
+  color: var(--night-text);
+}
+
+:root[data-game-appearance="dark"] .leaderboard-tabs button:not([aria-selected="true"]) {
+  color: var(--night-muted);
+}

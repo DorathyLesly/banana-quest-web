@@ -36,6 +36,13 @@
       "when": 1796031523929,
       "tag": "0004_guest_sessions",
       "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "6",
+      "when": 1796036813655,
+      "tag": "0005_password_resets",
+      "breakpoints": true
     }
   ]
 }

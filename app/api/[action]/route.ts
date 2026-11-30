@@ -1,5 +1,6 @@
 import { authHandler, cookie as sessionCookie, equal, finishLogin, hash, password, random } from "@/lib/auth";
 import { isRegistrationEmail, registerByEmail } from "@/lib/email-registration";
+import { resetPasswordByEmail } from "@/lib/password-reset";
 // Server migration assisted by OpenAI Codex; see MIGRATION.md.
 import { LEVELS } from "@/lib/game";
 import { env } from "cloudflare:workers";
@@ -39,6 +40,7 @@ async function handler(request:Request){
  const cookie=request.headers.get("cookie")?.match(/(?:^|;\s*)bq_session=([a-f0-9]{64})(?:;|$)/)?.[1];
  const accountToken=cookie?await hash(cookie):"";
  const accountSession:any=accountToken?await db.prepare("SELECT * FROM sessions WHERE token=? AND expires>?").bind(accountToken,Date.now()).first():null;
+ if(action==="request-password-reset"||action==="reset-password")return resetPasswordByEmail(action,body??{},db);
  if(action==="register"||action==="verify-registration")return registerByEmail(action,body??{},db);
  if(action==="login"){
   const display=String(body.username||"").trim(), username=display.toLowerCase(), pass=String(body.password||"");
