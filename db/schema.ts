@@ -1,6 +1,13 @@
-import { sqliteTable, text, integer, uniqueIndex } from "drizzle-orm/sqlite-core";
+import { sqliteTable, text, integer, index, uniqueIndex } from "drizzle-orm/sqlite-core";
 export const players = sqliteTable("players", { username: text("username").primaryKey(), displayName: text("display_name").notNull(), salt: text("salt").notNull(), passwordHash: text("password_hash").notNull(), best: integer("best").notNull().default(0), coins: integer("coins").notNull().default(0), games: integer("games").notNull().default(0), failures: integer("failures").notNull().default(0), lockedUntil: integer("locked_until").notNull().default(0), email: text("email"), oauthProvider: text("oauth_provider"), oauthId: text("oauth_id"), avatar: text("avatar"), mfaSecret: text("mfa_secret"), mfaEnabled: integer("mfa_enabled").notNull().default(0), mfaBackupCodes: text("mfa_backup_codes"), mfaLastStep: integer("mfa_last_step").notNull().default(-1) }, table=>[uniqueIndex("players_provider_identity").on(table.oauthProvider,table.oauthId)]);
 export const sessions = sqliteTable("sessions", { token: text("token").primaryKey(), username: text("username").notNull().references(()=>players.username), expires: integer("expires").notNull(), game: text("game"), revision: integer("revision").notNull().default(0) });
+
+export const guestSessions = sqliteTable("guest_sessions", {
+  token: text("token").primaryKey(),
+  expires: integer("expires").notNull(),
+  game: text("game"),
+  revision: integer("revision").notNull().default(0),
+}, table => [index("guest_sessions_expires").on(table.expires)]);
 
 export const gameEvents = sqliteTable("game_events", { id: text("id").primaryKey(), username: text("username").notNull().references(()=>players.username), coins: integer("coins").notNull().default(0) });
 

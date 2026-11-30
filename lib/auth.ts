@@ -33,7 +33,7 @@ export async function finishLogin(request: Request, user: any, oauth = false) {
         return oauth ? redirect("/?auth=mfa", [cookie(request, "bq_mfa", raw, 300), cookie(request, "bq_session", "", 0)]) : Response.json({ mfaRequired: true }, { headers });
     }
     const session = await createSession(request, user);
-    return oauth ? redirect("/?auth=success", [session]) : Response.json({ user: { name: user.display_name, best: user.best, games: user.games, coins: user.coins } }, { headers: { "Cache-Control": "no-store", "Set-Cookie": session } });
+    return oauth ? redirect("/?auth=success", [session]) : Response.json({ user: { name: user.display_name, avatar: user.avatar, best: user.best, games: user.games, coins: user.coins } }, { headers: { "Cache-Control": "no-store", "Set-Cookie": session } });
 }
 function config(provider: string, request: Request): OAuthConfig | null {
     const clientId = provider === "google" ? env.GOOGLE_CLIENT_ID : env.GITHUB_CLIENT_ID;
@@ -70,7 +70,7 @@ async function verifyFactor(user: any, code: string) {
 }
 export async function authHandler(request: Request): Promise<Response | null> {
     const url = new URL(request.url), action = url.pathname.slice(5), db = env.DB!;
-    if (!["profile", "auth-config", "mfa-status", "mfa-login", "mfa-cancel", "security", "mfa-setup", "mfa-enable", "mfa-disable", "mfa-backup"].includes(action) && !action.startsWith("oauth/"))
+    if (!["profile", "profile-name", "profile-avatar", "auth-config", "mfa-status", "mfa-login", "mfa-cancel", "security", "mfa-setup", "mfa-enable", "mfa-disable", "mfa-backup"].includes(action) && !action.startsWith("oauth/"))
         return null;
     if (!db)
         return json({ error: "Account storage is unavailable." }, 503);
@@ -157,7 +157,7 @@ export async function authHandler(request: Request): Promise<Response | null> {
         const claimed = await db.prepare("DELETE FROM auth_challenges WHERE token=? RETURNING token").bind(token).first();
         if (!claimed)
             return json({ error: "Verification already used. Log in again." }, 401);
-        const response = Response.json({ user: { name: user.display_name, best: user.best, games: user.games, coins: user.coins } }, { headers: { "Cache-Control": "no-store" } });
+        const response = Response.json({ user: { name: user.display_name, avatar: user.avatar, best: user.best, games: user.games, coins: user.coins } }, { headers: { "Cache-Control": "no-store" } });
         response.headers.append("Set-Cookie", await createSession(request, user));
         response.headers.append("Set-Cookie", cookie(request, "bq_mfa", "", 0));
         return response;
@@ -167,10 +167,26 @@ export async function authHandler(request: Request): Promise<Response | null> {
     if (!session)
         return json({ error: "Please log in." }, 401);
     const user = await db.prepare("SELECT * FROM players WHERE username=?").bind(session.username).first<any>();
+    if (action === "profile-avatar") {
+        if (!user) return json({ error: "Please log in." }, 401);
+        const avatar = body?.avatar;
+        if (typeof avatar !== "string" || avatar.length > 140_000 || !/^data:image\/jpeg;base64,\/9j\/[A-Za-z0-9+/]+={0,2}$/.test(avatar))
+            return json({ error: "Choose a valid profile picture." }, 400);
+        await db.prepare("UPDATE players SET avatar=? WHERE username=?").bind(avatar, session.username).run();
+        return json({ avatar });
+    }
+    if (action === "profile-name") {
+        if (!user) return json({ error: "Please log in." }, 401);
+        const name = typeof body?.name === "string" ? body.name.trim() : "";
+        if (!name || name.length > 60 || /[\u0000-\u001F\u007F]/.test(name))
+            return json({ error: "Enter a display name from 1 to 60 characters." }, 400);
+        const updated = await db.prepare("UPDATE players SET display_name=? WHERE username=? RETURNING display_name AS name,avatar,best,games,coins").bind(name, session.username).first();
+        return json({ user: updated });
+    }
     if (action === "profile") {
         if (!user) return json({ error: "Please log in." }, 401);
         return json({ profile: {
-            username: user.username, name: user.display_name, email: user.email || null,
+            username: user.username, name: user.display_name, avatar: user.avatar, email: user.email || null,
             provider: user.oauth_provider || "password", best: user.best, coins: user.coins,
             games: user.games, mfaEnabled: !!user.mfa_enabled
         } });

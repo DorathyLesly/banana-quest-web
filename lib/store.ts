@@ -2,7 +2,7 @@ import { configureStore, createAction, createAsyncThunk, createSlice, type Paylo
 import type { Game, User } from "./game";
 
 export type Profile = {
-    username: string; name: string; email: string | null; provider: string;
+    username: string; name: string; avatar?: string | null; email: string | null; provider: string;
     best: number; coins: number; games: number; mfaEnabled: boolean;
 };
 type ProfileError = { message: string; unauthenticated: boolean };
@@ -35,6 +35,10 @@ const accountSlice = createSlice({
     name: "account",
     initialState: initialAccount,
     reducers: {
+        setProfileAvatar(state, action: PayloadAction<string>) {
+            if (state.user) state.user.avatar = action.payload;
+            if (state.profile) state.profile.avatar = action.payload;
+        },
         setCurrentUser(state, action: PayloadAction<User | null>) {
             // A sign-in or session refresh replaces the account snapshot.
             // It also invalidates requests started for an earlier session.
@@ -51,8 +55,9 @@ const accountSlice = createSlice({
             .addCase(fetchProfile.fulfilled, (state, action) => {
                 if (state.profileRequestId !== action.meta.requestId) return;
                 state.profile = action.payload;
-                const { name, best, games, coins } = action.payload;
+                const { name, avatar, best, games, coins } = action.payload;
                 state.user = { name, best, games, coins };
+                if (avatar) state.user.avatar = avatar;
                 state.profileStatus = "succeeded";
                 state.profileRequestId = null;
             })
@@ -74,7 +79,7 @@ const gameSlice = createSlice({
     },
     extraReducers: builder => { builder.addCase(clearSession, state => { state.current = null; }); },
 });
-export const { setCurrentUser } = accountSlice.actions;
+export const { setCurrentUser, setProfileAvatar } = accountSlice.actions;
 export const { setCurrentGame } = gameSlice.actions;
 
 // A fresh store for each app instance prevents sharing account data across SSR requests.

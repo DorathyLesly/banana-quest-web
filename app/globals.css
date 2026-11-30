@@ -114,3 +114,97 @@
     box-shadow: inset 0 2px var(--theme-edge), 0 5px var(--theme-deep);
   }
 }
+.game-controls {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+.game-controls .secondary {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.game-over-screen {
+  display: grid;
+  place-items: center;
+  width: min(92%, 520px);
+  min-height: 65svh;
+  margin: 20px auto 36px;
+}
+.game-over-card { width: 100%; }
+.game-over-icon {
+  display: inline-grid;
+  place-items: center;
+  width: 60px;
+  height: 60px;
+  margin-bottom: 12px;
+  border: 2px solid #ad643c;
+  border-radius: 50%;
+  background: #f7d4a0;
+  color: #913d2c;
+}
+.game-over-card h1 {
+  color: #853c2a;
+  font-size: clamp(2rem, 8vw, 3.5rem);
+  line-height: 1;
+  text-transform: uppercase;
+}
+.game-over-card .game-over-reason {
+  color: #76532b;
+  font-size: 1rem;
+}
+.game-over-stats {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+  margin: 24px 0;
+}
+.game-over-stats dt { font-size: 0.8rem; }
+.game-over-stats dd {
+  margin: 3px 0 0;
+  color: #46652c;
+  font-size: clamp(1.25rem, 6vw, 2rem);
+  font-weight: 800;
+  overflow-wrap: anywhere;
+}
+
+.settings-modal { max-height: 90dvh; overflow-y: auto; }
+.settings-profile { display: grid; gap: 10px; margin-top: 18px; text-align: left; }
+.settings-profile label, .settings-options { font-size: 0.9rem; font-weight: 700; }
+.settings-profile input {
+  width: 100%;
+  padding: 10px 12px;
+  border: 2px solid #b89455;
+  border-radius: 10px;
+  background: #fff9dd;
+  color: #50391d;
+  font: inherit;
+}
+.settings-saved { margin: 0; color: #405d2b; }
+.settings-options { display: grid; gap: 8px; margin: 16px 0; }
+.settings-options > div { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+.settings-links { display: flex; flex-wrap: wrap; gap: 8px; }
+.settings-options .secondary, .settings-links .secondary {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  text-decoration: none;
+}
+
+.profile-picture { margin: 12px auto; text-align: center; }
+.profile-picture-button {
+  display: inline-grid;
+  gap: 8px;
+  color: inherit;
+  font-size: 0.85rem;
+  font-weight: 700;
+}
+.profile-picture-button:focus-visible { outline: 3px solid #76532b; outline-offset: 4px; }
+.profile-picture .profile-avatar, .user-pill > span { overflow: hidden; }
+.avatar-image { width: 100%; height: 100%; object-fit: cover; }
+
+.guest-play { margin-top: 12px; }
+.guest-exit { padding: 8px 12px; }
+.guest-note { margin: 20px auto 0; text-align: center; font-size: 0.85rem; color: #fff4b8; }
