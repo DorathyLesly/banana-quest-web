@@ -23,3 +23,12 @@ export const emailRegistrations = sqliteTable("email_registrations", {
   expires: integer("expires").notNull(),
   attempts: integer("attempts").notNull().default(0),
 });
+
+export const passwordResets = sqliteTable("password_resets", {
+  emailHash: text("email_hash").primaryKey(),
+  username: text("username").references(() => players.username),
+  challengeHash: text("challenge_hash").notNull(),
+  codeHash: text("code_hash").notNull(),
+  expires: integer("expires").notNull(),
+  attempts: integer("attempts").notNull().default(0),
+}, table => [index("password_resets_expires").on(table.expires)]);

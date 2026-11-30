@@ -13,6 +13,15 @@ function json(value: unknown, status = 200) {
   return Response.json(value, { status, headers: { "Cache-Control": "no-store" } });
 }
 
+export function sendAuthEmail(apiKey: string, from: string, email: string, subject: string, text: string) {
+  return fetch("https://api.resend.com/emails", {
+    method: "POST",
+    headers: { Authorization: `Bearer ${apiKey}`, "Content-Type": "application/json" },
+    body: JSON.stringify({ from, to: [email], subject, text }),
+    signal: AbortSignal.timeout(10000),
+  });
+}
+
 async function deliveryError(response: Response, from: string) {
   const details = await response.json().catch(() => null) as { name?: string } | null;
   switch (details?.name) {
@@ -69,17 +78,8 @@ export async function registerByEmail(action: string, body: Record<string, unkno
 
     let failure: string | undefined;
     try {
-      const response = await fetch("https://api.resend.com/emails", {
-        method: "POST",
-        headers: { Authorization: `Bearer ${apiKey}`, "Content-Type": "application/json" },
-        body: JSON.stringify({
-          from,
-          to: [email],
-          subject: "Verify your Jungle Digits email",
-          text: `Your Jungle Digits verification code is ${code}. It expires in 10 minutes. If you did not request it, you can ignore this email.`,
-        }),
-        signal: AbortSignal.timeout(10000),
-      });
+      const response = await sendAuthEmail(apiKey, from, email, "Verify your Jungle Digits email",
+        `Your Jungle Digits verification code is ${code}. It expires in 10 minutes. If you did not request it, you can ignore this email.`);
       if (!response.ok) failure = await deliveryError(response, from);
     } catch {
       failure = "We couldn't reach the email service. Please try again.";
