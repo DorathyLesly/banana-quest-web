@@ -1,4 +1,4 @@
-import { authHandler, equal, finishLogin, hash, password } from "@/lib/auth";
+import { authHandler, cookie as sessionCookie, equal, finishLogin, hash, password, random } from "@/lib/auth";
 import { isRegistrationEmail, registerByEmail } from "@/lib/email-registration";
 // Server migration assisted by OpenAI Codex; see MIGRATION.md.
 import { LEVELS } from "@/lib/game";
@@ -37,8 +37,8 @@ async function handler(request:Request){
  if(request.method!=="POST"&&!["session","leaderboard"].includes(action||""))return json({error:"Use POST for this action."},405);
  const body=request.method==="POST"?await request.json().catch(()=>({})) as any:{};
  const cookie=request.headers.get("cookie")?.match(/(?:^|;\s*)bq_session=([a-f0-9]{64})(?:;|$)/)?.[1];
- const token=cookie?await hash(cookie):"";
- const session:any=token?await db.prepare("SELECT * FROM sessions WHERE token=? AND expires>?").bind(token,Date.now()).first():null;
+ const accountToken=cookie?await hash(cookie):"";
+ const accountSession:any=accountToken?await db.prepare("SELECT * FROM sessions WHERE token=? AND expires>?").bind(accountToken,Date.now()).first():null;
  if(action==="register"||action==="verify-registration")return registerByEmail(action,body??{},db);
  if(action==="login"){
   const display=String(body.username||"").trim(), username=display.toLowerCase(), pass=String(body.password||"");
@@ -50,10 +50,33 @@ async function handler(request:Request){
   if(!user.mfa_enabled)await db.prepare("UPDATE players SET failures=0,locked_until=0 WHERE username=?").bind(username).run();
   return finishLogin(request,user);
  }
- if(!session)return json({error:"Please log in to play."},401);
- const user:any=await db.prepare("SELECT display_name,best,games,coins FROM players WHERE username=?").bind(session.username).first();
- if(action==="session")return json({user:{name:user.display_name,best:user.best,games:user.games,coins:user.coins},game:publicGame(session.game?JSON.parse(session.game):null)});
+ const guestCookie=request.headers.get("cookie")?.match(/(?:^|;\s*)bq_guest=([a-f0-9]{64})(?:;|$)/)?.[1];
+ const token=accountSession?accountToken:guestCookie?await hash(guestCookie):"";
+ const guestSession:any=!accountSession&&token?await db.prepare("SELECT * FROM guest_sessions WHERE token=? AND expires>?").bind(token,Date.now()).first():null;
+ if(action==="guest"){
+  if(accountSession)return json({error:"Log out before starting a guest session."},409);
+  if(guestSession)return json({guest:true,game:publicGame(guestSession.game?JSON.parse(guestSession.game):null)});
+  const raw=random(), age=86400, now=Date.now();
+  await db.batch([
+   db.prepare("DELETE FROM guest_sessions WHERE expires<=?").bind(now),
+   db.prepare("INSERT INTO guest_sessions(token,expires) VALUES(?,?)").bind(await hash(raw),now+age*1000)
+  ]);
+  return json({guest:true,game:null},200,{"Set-Cookie":sessionCookie(request,"bq_guest",raw,age)});
+ }
+ const session=accountSession??guestSession;
+ if(!session)return json({error:"Please log in or play as a guest."},401);
+ if(guestSession){
+  if(action==="session")return json({guest:true,game:publicGame(session.game?JSON.parse(session.game):null)});
+  if(action==="logout"){
+   await db.prepare("DELETE FROM guest_sessions WHERE token=?").bind(token).run();
+   return json({ok:true},200,{"Set-Cookie":sessionCookie(request,"bq_guest","",0)});
+  }
+  if(action==="leaderboard")return json({error:"The leaderboard is available to signed-in players."},401);
+ }
  if(action==="logout"){await db.prepare("DELETE FROM sessions WHERE token=?").bind(token).run();return json({ok:true},200,{"Set-Cookie":"bq_session=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0"})}
+ if(action==="session"||action==="leaderboard"){
+ const user:any=await db.prepare("SELECT display_name,avatar,best,games,coins FROM players WHERE username=?").bind(session.username).first();
+ if(action==="session")return json({user:{name:user.display_name,avatar:user.avatar,best:user.best,games:user.games,coins:user.coins},game:publicGame(session.game?JSON.parse(session.game):null)});
  if(action==="leaderboard"){
   const byCoins=new URL(request.url).searchParams.get("sort")==="coins";
   const first=byCoins?"coins":"best",second=byCoins?"best":"coins";
@@ -62,10 +85,22 @@ async function handler(request:Request){
   const mine:any=await db.prepare(`SELECT COUNT(*)+1 AS rank FROM players WHERE (best>0 OR coins>0) AND (${first}>? OR (${first}=? AND ${second}>?) OR (${first}=? AND ${second}=? AND username<?))`).bind(user[first],user[first],user[second],user[first],user[second],session.username).first();
   return json({players:rows,current:{name:user.display_name,best:user.best,games:user.games,coins:user.coins,rank:mine.rank,isYou:true}});
  }
+ }
  let game:any=session.game?JSON.parse(session.game):null;
  let reward=0;
  if(action==="start"){game={level:0,completed:0,score:0,coinsEarned:0,streak:0,strikes:0,status:"playing",puzzle:await puzzle()};game.deadline=Date.now()+LEVELS[0].time*1000}
  else if(action==="continue"&&game?.status==="stagecomplete"){game.level++;game.completed=0;game.strikes=0;game.status="playing";game.puzzle=await puzzle();game.deadline=Date.now()+LEVELS[game.level].time*1000}
+ else if(action==="pause"&&game?.status==="playing"){
+  const remainingMs=game.deadline-Date.now();
+  if(remainingMs<=0)return json({error:"Time is up for this puzzle."},409);
+  game.pausedRemainingMs=remainingMs;
+  game.status="paused";
+ }
+ else if(action==="resume"&&game?.status==="paused"){
+  game.deadline=Date.now()+game.pausedRemainingMs;
+  delete game.pausedRemainingMs;
+  game.status="playing";
+ }
  else if(action==="answer"&&game?.status==="playing"){
   const now=Date.now(),remaining=Math.max(0,Math.ceil((game.deadline-now)/1000));
   const timedOut=now>=game.deadline; const correct=!timedOut&&Number.isInteger(body.answer)&&body.answer===game.puzzle.solution;
@@ -81,6 +116,11 @@ async function handler(request:Request){
  } else return json({error:"This round has changed. Refresh the game."},409);
  game.coinsEarned=(Number(game.coinsEarned)||0)+reward;
  const serialized=JSON.stringify(game);
+ if(guestSession){
+  const result=await db.prepare("UPDATE guest_sessions SET game=?,revision=revision+1 WHERE token=? AND revision=? AND expires>?").bind(serialized,token,session.revision,Date.now()).run();
+  if(!result.meta.changes)return json({error:"This round has changed. Please reload."},409);
+  return json({guest:true,game:publicGame(game),reward});
+ }
  const finished=["victory","gameover"].includes(game.status)?1:0;
  // D1 batch is transactional. A unique event and the optimistic session revision
  // prevent retries or concurrent answers from granting the same coins twice.
@@ -90,8 +130,8 @@ async function handler(request:Request){
   db.prepare("UPDATE players SET coins=coins+?,best=MAX(best,?),games=games+? WHERE username=? AND changes()=1").bind(reward,game.score,finished,session.username)
  ]);
  if(!results[0].meta.changes)return json({error:"This round has changed. Please reload."},409);
- const updated:any=await db.prepare("SELECT display_name,best,games,coins FROM players WHERE username=?").bind(session.username).first();
- return json({game:publicGame(game),reward,user:{name:updated.display_name,best:updated.best,games:updated.games,coins:updated.coins}});
+ const updated:any=await db.prepare("SELECT display_name,avatar,best,games,coins FROM players WHERE username=?").bind(session.username).first();
+ return json({game:publicGame(game),reward,user:{name:updated.display_name,avatar:updated.avatar,best:updated.best,games:updated.games,coins:updated.coins}});
 
 }
 export async function GET(request:Request){try{return await handler(request)}catch(e){console.error(e);return json({error:"Something went wrong. Please try again."},500)}}
