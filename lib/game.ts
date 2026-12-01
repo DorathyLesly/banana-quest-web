@@ -13,7 +13,7 @@ export type Game = {
  puzzle:{image:string;source:string}|null;config:Level;
 };
 export const LEVELS: Level[] = [
- {name:"Little Sprout",count:3,time:45,multiplier:1,description:"Find your feet in the grove."},
- {name:"Jungle Explorer",count:5,time:30,multiplier:2,description:"Pick up the pace. Build your streak."},
- {name:"Banana Legend",count:7,time:18,multiplier:3,description:"Three strikes. One legendary finish."},
+ {name:"Easy",count:3,time:45,multiplier:1,description:"Find your feet in the grove."},
+ {name:"Medium",count:5,time:30,multiplier:2,description:"Pick up the pace. Build your streak."},
+ {name:"Hard",count:7,time:18,multiplier:3,description:"Three strikes. One legendary finish."},
 ];
