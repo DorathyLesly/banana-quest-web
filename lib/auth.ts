@@ -4,24 +4,59 @@ import { getGoogleAuthUrl, getGoogleToken, getGoogleUser, getGitHubAuthUrl, getG
 export const hex = (bytes: ArrayBuffer | Uint8Array) => Array.from(bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes), x => x.toString(16).padStart(2, "0")).join("");
 export const random = () => hex(crypto.getRandomValues(new Uint8Array(32)));
 export const hash = async (value: string) => hex(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(value)));
-export function equal(a: string, b: string) { let diff = a.length ^ b.length; for (let i = 0; i < Math.max(a.length, b.length); i++)
-    diff |= (a.charCodeAt(i) || 0) ^ (b.charCodeAt(i) || 0); return diff === 0; }
-export async function password(value: string, salt: string) { const key = await crypto.subtle.importKey("raw", new TextEncoder().encode(value), "PBKDF2", false, ["deriveBits"]); return hex(await crypto.subtle.deriveBits({ name: "PBKDF2", salt: new TextEncoder().encode(salt), iterations: 100000, hash: "SHA-256" }, key, 256)); }
+export function equal(a: string, b: string) {
+    let diff = a.length ^ b.length;
+    for (let i = 0; i < Math.max(a.length, b.length); i++)
+        diff |= (a.charCodeAt(i) || 0) ^ (b.charCodeAt(i) || 0);
+    return diff === 0;
+}
+export async function password(value: string, salt: string) {
+    const key = await crypto.subtle.importKey("raw", new TextEncoder().encode(value), "PBKDF2", false, ["deriveBits"]);
+    return hex(await crypto.subtle.deriveBits({ name: "PBKDF2", salt: new TextEncoder().encode(salt), iterations: 100000, hash: "SHA-256" }, key, 256));
+}
 const json = (value: unknown, status = 200) => Response.json(value, { status, headers: { "Cache-Control": "no-store" } });
-export function cookie(request: Request, name: string, value: string, age: number) { return `${name}=${value}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${age}${new URL(request.url).protocol === "https:" ? "; Secure" : ""}`; }
-function readCookie(request: Request, name: string) { return request.headers.get("cookie")?.split(";").map(x => x.trim()).find(x => x.startsWith(name + "="))?.slice(name.length + 1) || ""; }
-function redirect(path: string, cookies: string[] = []) { const headers = new Headers({ Location: path, "Cache-Control": "no-store", "Referrer-Policy": "no-referrer" }); for (const value of cookies)
-    headers.append("Set-Cookie", value); return new Response(null, { status: 303, headers }); }
-async function key() { const value = env.MFA_ENCRYPTION_KEY; if (!value || !/^[a-f0-9]{64}$/i.test(value))
-    throw Error("MFA encryption key is not configured"); return crypto.subtle.importKey("raw", Uint8Array.from(value.match(/../g)!, x => parseInt(x, 16)), "AES-GCM", false, ["encrypt", "decrypt"]); }
-export async function seal(secret: string) { const iv = crypto.getRandomValues(new Uint8Array(12)); return hex(iv) + ":" + hex(await crypto.subtle.encrypt({ name: "AES-GCM", iv }, await key(), new TextEncoder().encode(secret))); }
-export async function unseal(value: string) { const [iv, data] = value.split(":"); if (!iv || !data)
-    throw Error("Invalid encrypted secret"); return new TextDecoder().decode(await crypto.subtle.decrypt({ name: "AES-GCM", iv: Uint8Array.from(iv.match(/../g)!, x => parseInt(x, 16)) }, await key(), Uint8Array.from(data.match(/../g)!, x => parseInt(x, 16)))); }
-export async function totpStep(secret: string, code: string) { if (!/^\d{6}$/.test(code))
-    return -1; const now = Math.floor(Date.now() / 30000); for (const offset of [-1, 0, 1])
-    if (equal(await generateTOTP(secret, (now + offset) * 30), code))
-        return now + offset; return -1; }
-export async function createSession(request: Request, user: any) { const raw = random(); await env.DB!.prepare("INSERT INTO sessions(token,username,expires) VALUES(?,?,?)").bind(await hash(raw), user.username, Date.now() + 604800000).run(); return cookie(request, "bq_session", raw, 604800); }
+export function cookie(request: Request, name: string, value: string, age: number) {
+    return `${name}=${value}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${age}${new URL(request.url).protocol === "https:" ? "; Secure" : ""}`;
+}
+function readCookie(request: Request, name: string) {
+    return request.headers.get("cookie")?.split(";").map(x => x.trim()).find(x => x.startsWith(name + "="))?.slice(name.length + 1) || "";
+}
+function redirect(path: string, cookies: string[] = []) {
+    const headers = new Headers({ Location: path, "Cache-Control": "no-store", "Referrer-Policy": "no-referrer" });
+    for (const value of cookies)
+        headers.append("Set-Cookie", value);
+    return new Response(null, { status: 303, headers });
+}
+async function key() {
+    const value = env.MFA_ENCRYPTION_KEY;
+    if (!value || !/^[a-f0-9]{64}$/i.test(value))
+        throw Error("MFA encryption key is not configured");
+    return crypto.subtle.importKey("raw", Uint8Array.from(value.match(/../g)!, x => parseInt(x, 16)), "AES-GCM", false, ["encrypt", "decrypt"]);
+}
+export async function seal(secret: string) {
+    const iv = crypto.getRandomValues(new Uint8Array(12));
+    return hex(iv) + ":" + hex(await crypto.subtle.encrypt({ name: "AES-GCM", iv }, await key(), new TextEncoder().encode(secret)));
+}
+export async function unseal(value: string) {
+    const [iv, data] = value.split(":");
+    if (!iv || !data)
+        throw Error("Invalid encrypted secret");
+    return new TextDecoder().decode(await crypto.subtle.decrypt({ name: "AES-GCM", iv: Uint8Array.from(iv.match(/../g)!, x => parseInt(x, 16)) }, await key(), Uint8Array.from(data.match(/../g)!, x => parseInt(x, 16))));
+}
+export async function totpStep(secret: string, code: string) {
+    if (!/^\d{6}$/.test(code))
+        return -1;
+    const now = Math.floor(Date.now() / 30000);
+    for (const offset of [-1, 0, 1])
+        if (equal(await generateTOTP(secret, (now + offset) * 30), code))
+            return now + offset;
+    return -1;
+}
+export async function createSession(request: Request, user: any) {
+    const raw = random();
+    await env.DB!.prepare("INSERT INTO sessions(token,username,expires) VALUES(?,?,?)").bind(await hash(raw), user.username, Date.now() + 604800000).run();
+    return cookie(request, "bq_session", raw, 604800);
+}
 export async function finishLogin(request: Request, user: any, oauth = false) {
     if (user.mfa_enabled) {
         await env.DB!.prepare("DELETE FROM auth_challenges WHERE expires<?").bind(Date.now()).run();
@@ -40,7 +75,11 @@ function config(provider: string, request: Request): OAuthConfig | null {
     const clientSecret = provider === "google" ? env.GOOGLE_CLIENT_SECRET : env.GITHUB_CLIENT_SECRET;
     if (!clientId || !clientSecret || !env.AUTH_ORIGIN) return null;
     let origin: URL;
-    try { origin = new URL(env.AUTH_ORIGIN); } catch { return null; }
+    try {
+        origin = new URL(env.AUTH_ORIGIN);
+    } catch {
+        return null;
+    }
     const requested = new URL(request.url);
     const loopback = new Set(["localhost", "127.0.0.1", "[::1]"]);
     const localAlias = origin.protocol === "http:" && requested.protocol === "http:"
@@ -48,7 +87,10 @@ function config(provider: string, request: Request): OAuthConfig | null {
     if (origin.origin !== requested.origin && !localAlias) return null;
     return { clientId, clientSecret, redirectUri: origin.origin + `/api/oauth/${provider}/callback` };
 }
-async function attempt(user: any) { const result = await env.DB!.prepare("UPDATE players SET failures=failures+1,locked_until=CASE WHEN failures>=4 THEN ? ELSE 0 END WHERE username=? AND locked_until<=? RETURNING failures").bind(Date.now() + 30000, user.username, Date.now()).first<any>(); return !!result; }
+async function attempt(user: any) {
+    const result = await env.DB!.prepare("UPDATE players SET failures=failures+1,locked_until=CASE WHEN failures>=4 THEN ? ELSE 0 END WHERE username=? AND locked_until<=? RETURNING failures").bind(Date.now() + 30000, user.username, Date.now()).first<any>();
+    return !!result;
+}
 async function verifyFactor(user: any, code: string) {
     if (!await attempt(user))
         return false;
@@ -185,11 +227,13 @@ export async function authHandler(request: Request): Promise<Response | null> {
     }
     if (action === "profile") {
         if (!user) return json({ error: "Please log in." }, 401);
-        return json({ profile: {
-            username: user.username, name: user.display_name, avatar: user.avatar, email: user.email || null,
-            provider: user.oauth_provider || "password", best: user.best, coins: user.coins,
-            games: user.games, mfaEnabled: !!user.mfa_enabled
-        } });
+        return json({
+            profile: {
+                username: user.username, name: user.display_name, avatar: user.avatar, email: user.email || null,
+                provider: user.oauth_provider || "password", best: user.best, coins: user.coins,
+                games: user.games, mfaEnabled: !!user.mfa_enabled
+            }
+        });
     }
     if (action === "security")
         return json({ enabled: !!user.mfa_enabled, hasPassword: !!user.password_hash, provider: user.oauth_provider, backupRemaining: JSON.parse(user.mfa_backup_codes || "[]").length, available: !!env.MFA_ENCRYPTION_KEY });
