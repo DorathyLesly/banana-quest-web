@@ -285,3 +285,6 @@
 :root[data-game-appearance="dark"] .leaderboard-tabs button:not([aria-selected="true"]) {
   color: var(--night-muted);
 }
+
+.stage-card.monkey-stage{row-gap:clamp(7px,1vw,12px)}
+.monkey-stage-label{position:relative;z-index:2;color:#fff0a5;font-size:clamp(12px,2vw,18px);font-weight:800;line-height:1.15;text-shadow:0 2px 3px #102b19}
